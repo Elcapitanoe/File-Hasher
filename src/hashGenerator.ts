@@ -1,23 +1,23 @@
-import type { HashAlgorithm } from "./workers/hashWorker";
-export type { HashAlgorithm };
+import type { HashAlgorithm, HashResults } from "./workers/hashWorker";
+export type { HashAlgorithm, HashResults };
 
 interface HashTaskRequest {
-  id: string;
+  id: number;
   type: "hashText" | "hashFile";
-  algorithm: HashAlgorithm;
+  algorithms: HashAlgorithm[];
   payload: string | File;
 }
 
 interface HashTaskResponse {
-  id: string;
+  id: number;
   type: "success" | "error" | "progress";
-  result?: string;
+  results?: HashResults;
   error?: string;
   progress?: number;
 }
 
 interface PendingResolver {
-  resolve: (value: string) => void;
+  resolve: (value: HashResults) => void;
   reject: (reason?: unknown) => void;
 }
 
@@ -30,8 +30,9 @@ interface AlgorithmMetadata {
 
 export class HashEngine {
   private static workerInstance: Worker | null = null;
-  private static pendingResolvers = new Map<string, PendingResolver>();
-  private static progressHandlers = new Map<string, (progress: number) => void>();
+  private static pendingResolvers = new Map<number, PendingResolver>();
+  private static progressHandlers = new Map<number, (progress: number) => void>();
+  private static fileTaskIds = new Set<number>();
   private static sequenceId = 0;
 
   private static readonly METADATA: Record<HashAlgorithm, AlgorithmMetadata> = {
@@ -93,7 +94,7 @@ export class HashEngine {
   }
 
   private static handleMessage(data: HashTaskResponse): void {
-    const { id, type, result, error, progress } = data;
+    const { id, type, results, error, progress } = data;
 
     if (type === "progress") {
       const handler = this.progressHandlers.get(id);
@@ -106,8 +107,8 @@ export class HashEngine {
     const resolver = this.pendingResolvers.get(id);
     if (!resolver) return;
 
-    if (type === "success" && typeof result === "string") {
-      resolver.resolve(result);
+    if (type === "success" && results) {
+      resolver.resolve(results);
     } else {
       resolver.reject(new Error(error || "Unknown hashing failure"));
     }
@@ -126,23 +127,25 @@ export class HashEngine {
     }
   }
 
-  private static cleanupTask(id: string): void {
+  private static cleanupTask(id: number): void {
     this.pendingResolvers.delete(id);
     this.progressHandlers.delete(id);
+    this.fileTaskIds.delete(id);
   }
 
-  private static nextId(): string {
+  private static nextId(): number {
     this.sequenceId += 1;
-    return `hash_task_${Date.now()}_${this.sequenceId}`;
+    return this.sequenceId;
   }
 
   private static dispatch(
     request: HashTaskRequest,
     onProgress?: (progress: number) => void
-  ): Promise<string> {
-    return new Promise<string>((resolve, reject) => {
+  ): Promise<HashResults> {
+    return new Promise<HashResults>((resolve, reject) => {
       this.pendingResolvers.set(request.id, { resolve, reject });
       if (onProgress) this.progressHandlers.set(request.id, onProgress);
+      if (request.type === "hashFile") this.fileTaskIds.add(request.id);
 
       try {
         this.getWorker().postMessage(request);
@@ -156,39 +159,44 @@ export class HashEngine {
   public static cancelPendingTasks(): void {
     if (this.pendingResolvers.size === 0) return;
 
-    this.workerInstance?.terminate();
-    this.workerInstance = null;
-    const error = new DOMException("Hashing operation cancelled", "AbortError");
+    if (this.fileTaskIds.size > 0) {
+      this.workerInstance?.terminate();
+      this.workerInstance = null;
+    }
 
+    const error = new DOMException("Hashing operation cancelled", "AbortError");
     for (const [id, resolver] of this.pendingResolvers) {
       resolver.reject(error);
       this.cleanupTask(id);
     }
   }
 
-  public static hashText(algorithm: HashAlgorithm, input: string): Promise<string> {
-    if (!input) return Promise.resolve("");
+  public static hashTextAll(
+    algorithms: HashAlgorithm[],
+    input: string
+  ): Promise<HashResults> {
+    if (!input || algorithms.length === 0) return Promise.resolve({});
 
     return this.dispatch({
       id: this.nextId(),
       type: "hashText",
-      algorithm,
+      algorithms,
       payload: input,
     });
   }
 
-  public static hashFile(
-    algorithm: HashAlgorithm,
+  public static hashFileAll(
+    algorithms: HashAlgorithm[],
     file: File,
     onProgress?: (progress: number) => void
-  ): Promise<string> {
-    if (!file) return Promise.resolve("");
+  ): Promise<HashResults> {
+    if (!file || algorithms.length === 0) return Promise.resolve({});
 
     return this.dispatch(
       {
         id: this.nextId(),
         type: "hashFile",
-        algorithm,
+        algorithms,
         payload: file,
       },
       onProgress

@@ -1,8 +1,10 @@
 export class InputSection {
   private element: HTMLElement;
   private textArea!: HTMLTextAreaElement;
+  private textWrapper!: HTMLElement;
   private fileMount!: HTMLElement;
   private tabs!: NodeListOf<HTMLButtonElement>;
+  private currentMode: "text" | "file" = "text";
 
   private onInput: (text: string) => void;
   private onMode: (mode: "text" | "file") => void;
@@ -39,6 +41,7 @@ export class InputSection {
     `;
 
     this.textArea = this.element.querySelector("textarea")!;
+    this.textWrapper = this.element.querySelector("#textInputWrapper")!;
     this.fileMount = this.element.querySelector("#fileMount")!;
     this.tabs = this.element.querySelectorAll<HTMLButtonElement>(".tab");
   }
@@ -51,25 +54,23 @@ export class InputSection {
     this.tabs.forEach((tab) => {
       tab.addEventListener("click", () => {
         const mode = tab.dataset.mode as "text" | "file";
-        const activeMode = this.element.querySelector<HTMLButtonElement>(".tab.active")?.dataset.mode;
-        if (mode === activeMode) return;
+        if (mode === this.currentMode) return;
+        this.currentMode = mode;
 
         this.tabs.forEach((t) => {
-          t.classList.remove("active");
-          t.setAttribute("aria-selected", "false");
+          const isActive = t === tab;
+          t.classList.toggle("active", isActive);
+          t.setAttribute("aria-selected", isActive.toString());
         });
-        tab.classList.add("active");
-        tab.setAttribute("aria-selected", "true");
 
         this.onMode(mode);
 
-        const textWrapper = this.element.querySelector<HTMLElement>("#textInputWrapper")!;
         if (mode === "text") {
-          textWrapper.style.display = "block";
+          this.textWrapper.style.display = "block";
           this.fileMount.style.display = "none";
           this.onInput(this.textArea.value);
         } else {
-          textWrapper.style.display = "none";
+          this.textWrapper.style.display = "none";
           this.fileMount.style.display = "block";
         }
       });
@@ -85,14 +86,8 @@ export class InputSection {
   }
 
   public focus(): void {
-    const isTextActive = this.element.querySelector('.tab[data-mode="text"]')?.classList.contains("active");
-    if (isTextActive) {
+    if (this.currentMode === "text") {
       this.textArea.focus();
     }
-  }
-
-  public clearText(): void {
-    this.textArea.value = "";
-    this.onInput("");
   }
 }

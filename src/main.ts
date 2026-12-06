@@ -15,12 +15,17 @@ const ALGORITHMS: HashAlgorithm[] = [
   "sha3-512",
 ];
 
+function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
+}
+
 class HashApp {
   private hashCards = new Map<HashAlgorithm, HashCard>();
   private inputSection!: InputSection;
   private fileUpload!: FileUpload;
   private debounceTimer: number | null = null;
-  private fileOperationId = 0;
+  private progressHideTimer: number | null = null;
+  private operationId = 0;
   private mode: "text" | "file" = "text";
 
   constructor() {
@@ -103,13 +108,21 @@ class HashApp {
     });
   }
 
-  private handleTextInput(value: string): void {
-    if (this.mode !== "text") return;
-
+  private clearTimers(): void {
     if (this.debounceTimer !== null) {
       window.clearTimeout(this.debounceTimer);
       this.debounceTimer = null;
     }
+    if (this.progressHideTimer !== null) {
+      window.clearTimeout(this.progressHideTimer);
+      this.progressHideTimer = null;
+    }
+  }
+
+  private handleTextInput(value: string): void {
+    if (this.mode !== "text") return;
+
+    this.clearTimers();
     HashEngine.cancelPendingTasks();
 
     if (!value) {
@@ -117,19 +130,30 @@ class HashApp {
       return;
     }
 
+    const opId = ++this.operationId;
     this.hashCards.forEach((card) => card.setLoading());
-    this.debounceTimer = window.setTimeout(() => {
-      this.hashCards.forEach((card) => card.computeText(value));
+
+    this.debounceTimer = window.setTimeout(async () => {
+      this.debounceTimer = null;
+      try {
+        const results = await HashEngine.hashTextAll(ALGORITHMS, value);
+        if (opId !== this.operationId) return;
+
+        this.hashCards.forEach((card, algo) => {
+          card.setHash(results[algo] ?? "");
+        });
+      } catch (error) {
+        if (isAbortError(error) || opId !== this.operationId) return;
+        this.hashCards.forEach((card) => card.setError());
+        console.error("Text hashing failed:", error);
+      }
     }, 200);
   }
 
   private handleClear(): void {
-    this.fileOperationId += 1;
+    this.operationId += 1;
+    this.clearTimers();
     HashEngine.cancelPendingTasks();
-    if (this.debounceTimer !== null) {
-      window.clearTimeout(this.debounceTimer);
-      this.debounceTimer = null;
-    }
     this.hashCards.forEach((card) => card.setHash(""));
   }
 
@@ -147,36 +171,38 @@ class HashApp {
   private async handleFile(file: File): Promise<void> {
     if (this.mode !== "file") return;
 
-    const operationId = ++this.fileOperationId;
+    const opId = ++this.operationId;
+    this.clearTimers();
     HashEngine.cancelPendingTasks();
     this.fileUpload.showProgress();
+    this.hashCards.forEach((card) => card.setLoading());
 
-    const tasks = Array.from(this.hashCards.entries()).map(async ([algo, card]) => {
-      card.setLoading();
-      const onProgress = algo === "sha256"
-        ? (progress: number) => {
-            if (operationId === this.fileOperationId) {
-              this.fileUpload.updateProgress(progress);
-            }
-          }
-        : undefined;
+    try {
+      const results = await HashEngine.hashFileAll(ALGORITHMS, file, (progress) => {
+        if (opId === this.operationId) {
+          this.fileUpload.updateProgress(progress);
+        }
+      });
 
-      try {
-        const hash = await HashEngine.hashFile(algo, file, onProgress);
-        if (operationId === this.fileOperationId) card.setHash(hash);
-      } catch (error) {
-        if (operationId === this.fileOperationId) card.setError();
-        console.error(`Hashing failed for ${algo}:`, error);
-      }
-    });
+      if (opId !== this.operationId) return;
 
-    await Promise.all(tasks);
-    if (operationId !== this.fileOperationId) return;
+      this.hashCards.forEach((card, algo) => {
+        card.setHash(results[algo] ?? "");
+      });
 
-    this.fileUpload.updateProgress(100);
-    window.setTimeout(() => {
-      if (operationId === this.fileOperationId) this.fileUpload.hideProgress();
-    }, 800);
+      this.fileUpload.updateProgress(100);
+      this.progressHideTimer = window.setTimeout(() => {
+        this.progressHideTimer = null;
+        if (opId === this.operationId) {
+          this.fileUpload.hideProgress();
+        }
+      }, 800);
+    } catch (error) {
+      if (isAbortError(error) || opId !== this.operationId) return;
+      this.hashCards.forEach((card) => card.setError());
+      this.fileUpload.hideProgress();
+      console.error("File hashing failed:", error);
+    }
   }
 }
 

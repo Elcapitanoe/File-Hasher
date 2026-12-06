@@ -6,7 +6,7 @@ export class HashCard {
   private valueElement!: HTMLElement;
   private copyButton!: HTMLButtonElement;
   private currentHash = "";
-  private requestVersion = 0;
+  private copyTimer: number | null = null;
   private algorithm: HashAlgorithm;
 
   constructor(algorithm: HashAlgorithm) {
@@ -52,7 +52,11 @@ export class HashCard {
         this.copyButton.innerHTML = Icons.check;
         this.copyButton.classList.add("success");
 
-        setTimeout(() => {
+        if (this.copyTimer !== null) {
+          window.clearTimeout(this.copyTimer);
+        }
+        this.copyTimer = window.setTimeout(() => {
+          this.copyTimer = null;
           this.copyButton.innerHTML = Icons.copy;
           this.copyButton.classList.remove("success");
         }, 1500);
@@ -67,7 +71,6 @@ export class HashCard {
   }
 
   public setLoading(): void {
-    this.requestVersion += 1;
     this.currentHash = "";
     this.valueElement.className = "hash-value skeleton skeleton-text";
     this.valueElement.textContent = "";
@@ -76,20 +79,6 @@ export class HashCard {
   }
 
   public setHash(hash: string): void {
-    this.requestVersion += 1;
-    this.renderHash(hash);
-  }
-
-  public setError(message = "Error computing digest"): void {
-    this.requestVersion += 1;
-    this.currentHash = "";
-    this.valueElement.className = "hash-value error";
-    this.valueElement.textContent = message;
-    this.valueElement.title = message;
-    this.copyButton.disabled = true;
-  }
-
-  private renderHash(hash: string): void {
     this.currentHash = hash;
     this.valueElement.className = "hash-value";
 
@@ -106,20 +95,11 @@ export class HashCard {
     this.copyButton.disabled = true;
   }
 
-  public async computeText(input: string): Promise<void> {
-    if (!input) {
-      this.setHash("");
-      return;
-    }
-
-    this.setLoading();
-    const requestVersion = this.requestVersion;
-
-    try {
-      const hash = await HashEngine.hashText(this.algorithm, input);
-      if (requestVersion === this.requestVersion) this.renderHash(hash);
-    } catch {
-      if (requestVersion === this.requestVersion) this.setError();
-    }
+  public setError(message = "Error computing digest"): void {
+    this.currentHash = "";
+    this.valueElement.className = "hash-value error";
+    this.valueElement.textContent = message;
+    this.valueElement.title = message;
+    this.copyButton.disabled = true;
   }
 }

@@ -8,6 +8,7 @@ export class FileUpload {
   private fileNameEl!: HTMLElement;
   private fileSizeEl!: HTMLElement;
   private progressContainer!: HTMLElement;
+  private progressTrack!: HTMLElement;
   private progressFill!: HTMLElement;
   private progressText!: HTMLElement;
 
@@ -62,6 +63,7 @@ export class FileUpload {
     this.fileNameEl = this.element.querySelector("#fileName")!;
     this.fileSizeEl = this.element.querySelector("#fileSize")!;
     this.progressContainer = this.element.querySelector("#progressContainer")!;
+    this.progressTrack = this.element.querySelector(".progress-track")!;
     this.progressFill = this.element.querySelector("#progressFill")!;
     this.progressText = this.element.querySelector("#progressText")!;
   }
@@ -80,7 +82,10 @@ export class FileUpload {
       this.dropzone.classList.add("drag-active");
     });
 
-    this.dropzone.addEventListener("dragleave", () => {
+    this.dropzone.addEventListener("dragleave", (e) => {
+      if (e.relatedTarget instanceof Node && this.dropzone.contains(e.relatedTarget)) {
+        return;
+      }
       this.dropzone.classList.remove("drag-active");
     });
 
@@ -127,8 +132,7 @@ export class FileUpload {
     const clamped = Math.max(0, Math.min(100, percent));
     this.progressFill.style.width = `${clamped}%`;
     this.progressText.textContent = `${clamped}%`;
-    const track = this.element.querySelector(".progress-track");
-    track?.setAttribute("aria-valuenow", clamped.toString());
+    this.progressTrack.setAttribute("aria-valuenow", clamped.toString());
   }
 
   public hideProgress(): void {
@@ -137,10 +141,10 @@ export class FileUpload {
   }
 
   private formatBytes(bytes: number): string {
-    if (bytes === 0) return "0 B";
+    if (bytes <= 0) return "0 B";
     const k = 1024;
-    const units = ["B", "KB", "MB", "GB", "TB"];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    const units = ["B", "KB", "MB", "GB", "TB", "PB"];
+    const i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), units.length - 1);
     return `${parseFloat((bytes / Math.pow(k, i)).toFixed(2))} ${units[i]}`;
   }
 

@@ -243,6 +243,10 @@ body {
   outline: none;
 }
 
+.file-dropzone > * {
+  pointer-events: none;
+}
+
 .file-dropzone:hover,
 .file-dropzone:focus-visible,
 .file-dropzone.drag-active {
@@ -458,6 +462,8 @@ body {
 .hash-value.error {
   color: var(--error-text);
   background: var(--error-bg);
+  padding: 0.125rem 0.375rem;
+  border-radius: var(--radius-sm);
 }
 
 .hash-value.empty {
